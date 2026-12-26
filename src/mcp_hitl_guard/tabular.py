@@ -150,13 +150,18 @@ class SafeTabularView:
                 raise ValueError("Tabular path must be a regular file.") from None
             raise
 
-        with os.fdopen(fd, "rb") as fp:
-            st = os.fstat(fp.fileno())
+        try:
+            st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode):
                 raise ValueError("Tabular path must be a regular file.")
             if st.st_size > max_bytes:
                 raise ValueError("Tabular input exceeds max_bytes.")
-            data = fp.read(max_bytes + 1)
+            with os.fdopen(fd, "rb") as fp:
+                fd = -1
+                data = fp.read(max_bytes + 1)
+        finally:
+            if fd >= 0:
+                os.close(fd)
 
         return cls.from_bytes(
             data,
