@@ -4,11 +4,51 @@ from __future__ import annotations
 
 import functools
 import inspect
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from mcp_hitl_guard.scope import AccessPolicy, ScopeContext, enforce_active_workspace
-from mcp_hitl_guard.tokens import SignedConfirmationManager
+from mcp_hitl_guard.tokens import SignedConfirmationManager, _strip_display_controls
+
+_SENSITIVE_NAMES = frozenset(
+    {
+        "password",
+        "passwd",
+        "secret",
+        "token",
+        "api_key",
+        "apikey",
+        "access_key",
+        "private_key",
+        "client_secret",
+        "authorization",
+        "credential",
+    }
+)
+_SENSITIVE_SUFFIXES = ("_token", "_secret", "_password", "_api_key")
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def _display_value(value: Any, redactions: frozenset[str]) -> Any:
+    """Build a display copy, including nested JSON arguments and **kwargs."""
+    if isinstance(value, str):
+        return _strip_display_controls(value)
+    if isinstance(value, Mapping):
+        return {
+            key: "[REDACTED]"
+            if str(key).casefold() in redactions
+            or str(key).casefold().endswith(_SENSITIVE_SUFFIXES)
+            else _display_value(item, redactions)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_display_value(item, redactions) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_display_value(item, redactions) for item in value)
+    return value
 
 
 def _bind_clean_arguments(
@@ -32,11 +72,13 @@ def _render_summary(
     tool_name: str,
     payload_args: Mapping[str, Any],
     summary_builder: Callable[[Mapping[str, Any]], str] | None,
+    redactions: frozenset[str],
 ) -> str:
     if summary_builder is not None:
         return summary_builder(payload_args)
-    preview = ", ".join(f"{k}={v!r}" for k, v in payload_args.items())
-    return f"Approve {tool_name}({preview})"
+    display = _display_value(payload_args, redactions)
+    preview = ", ".join(f"{k}={_clip(repr(v), 80)}" for k, v in display.items())
+    return _clip(_strip_display_controls(f"Approve {tool_name}({preview})"), 300)
 
 
 def guard_mcp_write(
@@ -50,6 +92,7 @@ def guard_mcp_write(
     override_stale_memory: bool = False,
     token_param: str = "confirmation_token",
     summary_builder: Callable[[Mapping[str, Any]], str] | None = None,
+    redact_params: Collection[str] | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Protect a sync or async MCP tool with workspace scope checks and signed human confirmation.
 
@@ -58,7 +101,12 @@ def guard_mcp_write(
     returned. When invoked again with `confirmation_token`, the signature, TTL, active
     workspace, actor identity, exact canonical arguments, and single-use nonce are verified
     before executing the tool.
+
+    The default summary hides common credential names and any additional names
+    in ``redact_params``. A custom ``summary_builder`` receives the original arguments.
     """
+    extra = (redact_params,) if isinstance(redact_params, str) else (redact_params or ())
+    redactions = _SENSITIVE_NAMES.union(name.casefold() for name in extra)
 
     def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
         resolved_name = tool_name or fn.__name__
@@ -105,7 +153,7 @@ def guard_mcp_write(
                     workspace_id=pinned_ws,
                     actor_id=ctx.actor_id,
                 )
-                summary = _render_summary(resolved_name, payload_args, summary_builder)
+                summary = _render_summary(resolved_name, payload_args, summary_builder, redactions)
                 return challenge.to_mcp_response(summary=summary), args, call_kwargs
 
             manager.verify_and_redeem(

@@ -93,13 +93,17 @@ _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 _WHITESPACE_RE = re.compile(r"\s+")
 
 
-def _safe_display_field(value: str, *, max_chars: int = 64) -> str:
-    """Remove terminal controls and Unicode format characters before capping the label."""
+def _strip_display_controls(value: str) -> str:
+    """Remove terminal controls and Unicode format characters before rendering."""
     cleaned = _ANSI_ESCAPE_RE.sub("", value)
     cleaned = cleaned.replace("\r", " ").replace("\n", " ").replace("\t", " ")
     cleaned = _CONTROL_CHARS_RE.sub("", cleaned)
-    cleaned = "".join(ch for ch in cleaned if unicodedata.category(ch) != "Cf")
-    cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip()
+    return "".join(ch for ch in cleaned if unicodedata.category(ch) != "Cf")
+
+
+def _safe_display_field(value: str, *, max_chars: int = 64) -> str:
+    """Clean and cap a display label."""
+    cleaned = _WHITESPACE_RE.sub(" ", _strip_display_controls(value)).strip()
     if not cleaned:
         return "unknown"
     if len(cleaned) > max_chars:
