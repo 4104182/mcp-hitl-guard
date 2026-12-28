@@ -6,12 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
+### Added
+- `ConfirmationChallenge.expires_in()` and `format_prompt_summary()` helpers (#76, @Pybsama).
+- `SafeTabularView.from_bytes()` (with BOM handling) and `SafeTabularView.from_path()` (#74, @hunkyukang; #97, @Akash-C17).
+- `SafeXlsxView.format_json()` / `format_markdown()` and `SafeXlsxView.from_path()` (#79, @Ganeshredd; #99, @bhumika-231206).
+- `SafeXlsxView` `max_entries` limit (#99, @bhumika-231206).
+- `mcp-hitl-guard inspect --json` machine-readable output (#77, @Hadikashif456) and `inspect -` to read from stdin (#98, @loaff123).
+- `redact_params` option and bounded default approval summaries (#100, @rahulreddy7).
+- `SECURITY.md` with private vulnerability reporting (#75, @MuhammadArsalanSiddique).
+- Documentation: token, scope and tabular guides, issue forms, quickstart (#78, #80, #81, #82, #83, @Ganeshredd).
+- Additional tests: WebSocket/nested ASGI and Hypothesis policy-composition (#72, #73, @Ganeshredd).
+
 ### Changed
 - `InMemoryReplayStore` now refuses a fresh redemption with the new exported
   `ReplayStoreFullError` when it holds `max_entries` unexpired nonces, instead of
   evicting the nonce closest to expiry (which let that token be redeemed twice).
   Expired nonces are still pruned first, and a replay while full still returns
-  `False` (#85).
+  `False` (#85, #87, @gravion-ux).
+- A non-string `workspace_param` now raises `TypeError` (#96, @elmehdibajji45-lang).
+
+### Security
+- Confirmation token `repr` no longer exposes the secret (#71, @Ganeshredd).
+- XLSX ZIP decompression is bounded by streamed bytes read rather than spoofable `ZipInfo` sizes (#99, @bhumika-231206).
 
 ## [0.3.2] - 2026-12-20
 
