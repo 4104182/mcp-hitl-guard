@@ -89,6 +89,13 @@ async def submit_purchase_order(
 - **Step 2 (Confirmed call):** Re-invoking with `confirmation_token="hitl1..."` verifies the constant-time HMAC signature, 5-minute TTL, caller & workspace binding, **exact SHA-256 canonical arguments hash**, and single-use replay nonce before running `submit_purchase_order`.
 - **Challenge helpers:** When using `manager.issue(...)` directly, `challenge.expires_in(now=...)` returns remaining seconds clamped at `0.0`, and `challenge.format_prompt_summary(now=...)` renders a short, display-safe confirmation prompt without tokens, nonces, or raw arguments.
 
+The default approval summary hides common credential fields such as `password`,
+`api_key`, and names ending in `_token`, including keys in nested JSON objects.
+Use `redact_params={"pin", "recovery_code"}` to add case-insensitive names.
+The preview is limited to 80 characters per argument and 300 characters overall.
+Confirmation still checks the complete arguments. A custom `summary_builder`
+receives the original values and must handle its own redaction and length limits.
+
 See the [signed confirmation tokens guide](docs/tokens.md) for the token lifecycle,
 verification errors and replay-store requirements.
 
