@@ -84,6 +84,12 @@ until entries expire. Set `max_entries` above the number of redemptions you expe
 within your longest token TTL, or use a shared Redis or PostgreSQL store on busy
 servers.
 
+Use `store.active_count()` to check how many slots are in use without changing
+the store. During idle periods, `store.prune_expired()` frees expired slots and
+returns the number removed. Both use the store clock by default. Only pass
+`now=` from a trusted clock, since pruning with a future timestamp can discard
+replay protection for tokens that are still valid.
+
 ## Verification errors
 
 All five exceptions derive from `ConfirmationError`.

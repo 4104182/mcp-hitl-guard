@@ -51,7 +51,7 @@ class ReplayStore(Protocol):
 class InMemoryReplayStore:
     """Thread-safe bounded in-memory replay store with lazy expiration pruning.
 
-    Expired nonces are pruned on each call. When the store still holds
+    Expired nonces are pruned by ``mark_used``. When the store still holds
     ``max_entries`` unexpired nonces, a fresh nonce is refused with
     :class:`ReplayStoreFullError` instead of evicting one, so a redeemed
     token can never be accepted twice within one process. Busy servers
@@ -71,12 +71,34 @@ class InMemoryReplayStore:
         self._seen: dict[str, float] = {}
         self._lock = threading.Lock()
 
+    def _cutoff(self, now: float | None) -> float:
+        cutoff = self._clock() if now is None else now
+        if isinstance(cutoff, bool) or not math.isfinite(cutoff):
+            raise ValueError("now must be a finite number.")
+        return cutoff
+
+    def _prune_locked(self, cutoff: float) -> int:
+        expired = [key for key, expiry in self._seen.items() if expiry <= cutoff]
+        for key in expired:
+            del self._seen[key]
+        return len(expired)
+
+    def prune_expired(self, *, now: float | None = None) -> int:
+        """Remove nonces that expired at or before the cutoff and return their count."""
+        cutoff = self._cutoff(now)
+        with self._lock:
+            return self._prune_locked(cutoff)
+
+    def active_count(self, *, now: float | None = None) -> int:
+        """Count unexpired nonces without removing any entries."""
+        cutoff = self._cutoff(now)
+        with self._lock:
+            return sum(expiry > cutoff for expiry in self._seen.values())
+
     def mark_used(self, nonce: str, expires_at: float) -> bool:
         now = self._clock()
         with self._lock:
-            expired_keys = [k for k, exp in self._seen.items() if exp <= now]
-            for k in expired_keys:
-                del self._seen[k]
+            self._prune_locked(now)
             if nonce in self._seen:
                 return False
             if len(self._seen) >= self._max_entries:
