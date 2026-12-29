@@ -107,7 +107,7 @@ class SafeJsonlView(SafeTabularView):
         self._rows = tuple(rows)
 
     @classmethod
-    def from_bytes(
+    def from_bytes(  # type: ignore[override]
         cls,
         data: bytes,
         *,
