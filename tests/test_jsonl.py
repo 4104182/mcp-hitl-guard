@@ -140,3 +140,40 @@ def test_markdown_preview_escapes_headers_and_bounded_cells() -> None:
         "| --- | --- |",
         r"| a\\\|b c | abcdef\|… |",
     ]
+
+
+def test_from_bytes_strips_bom_and_forwards_limits() -> None:
+    payload = '\ufeff{"name":"=ok","nested":{"a":{"b":1}}}\n{"name":"second"}\n'.encode()
+    view = SafeJsonlView.from_bytes(
+        payload,
+        allowed_fields=["name"],
+        max_bytes=len(payload),
+        max_lines=1,
+        max_line_chars=64,
+        max_depth=4,
+        max_cell_chars=8,
+    )
+    assert view.search("").rows == ({"name": "'=ok"},)
+    assert view.skipped_lines == 0
+    assert view.lines_read == 1
+    assert view.input_truncated is True
+
+
+def test_from_bytes_rejects_invalid_max_bytes_and_oversized_before_decoding() -> None:
+    with pytest.raises(ValueError, match="max_bytes must be >= 1"):
+        SafeJsonlView.from_bytes(b"", allowed_fields=["name"], max_bytes=0)
+
+    oversized_bad_utf8 = b'{"name":"ok"}' + b"\xff"
+    with pytest.raises(ValueError, match=r"^JSONL input exceeds max_bytes\.$"):
+        SafeJsonlView.from_bytes(
+            oversized_bad_utf8,
+            allowed_fields=["name"],
+            max_bytes=len(oversized_bad_utf8) - 1,
+        )
+
+
+def test_from_bytes_rejects_invalid_utf8_without_leaking_bytes() -> None:
+    secret = b"secret-token-\xff\xfe"
+    with pytest.raises(ValueError, match=r"^JSONL input must be valid UTF-8\.$") as exc_info:
+        SafeJsonlView.from_bytes(secret, allowed_fields=["name"])
+    assert "secret-token" not in str(exc_info.value)
