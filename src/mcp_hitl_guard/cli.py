@@ -57,10 +57,18 @@ def _fail(message: str, code: int, as_json: bool) -> int:
     return code
 
 
-def _inspect(token: str, secret_env: str, as_json: bool = False) -> int:
-    secret = os.environ.get(secret_env)
-    if not secret:
-        return _fail(f"environment variable {secret_env} is not set or empty", 2, as_json)
+def _inspect(
+    token: str,
+    secret_env: str,
+    fallback_secret_envs: Sequence[str] = (),
+    as_json: bool = False,
+) -> int:
+    secrets: list[str] = []
+    for var in (secret_env, *fallback_secret_envs):
+        secret = os.environ.get(var)
+        if not secret:
+            return _fail(f"environment variable {var} is not set or empty", 2, as_json)
+        secrets.append(secret)
 
     if token == "-":
         try:
@@ -96,12 +104,33 @@ def _inspect(token: str, secret_env: str, as_json: bool = False) -> int:
     ):
         return _fail("token payload is missing required claims", 1, as_json)
 
-    valid_signature = _signature_valid(payload_b64, provided_sig, secret)
     expired = time.time() >= float(expires_at)
     try:
         expiry_iso = datetime.fromtimestamp(float(expires_at), tz=timezone.utc).isoformat()
     except (OverflowError, OSError, ValueError):
         return _fail("token payload exp timestamp is out of range", 1, as_json)
+
+    issued_at = claims.get("iat")
+    if not isinstance(issued_at, (int, float)) or isinstance(issued_at, bool):
+        return _fail("token payload is missing or invalid iat claim", 1, as_json)
+    try:
+        issued_float = float(issued_at)
+        if not math.isfinite(issued_float):
+            return _fail("token payload iat timestamp must be finite", 1, as_json)
+        issued_iso = datetime.fromtimestamp(issued_float, tz=timezone.utc).isoformat()
+    except (OverflowError, OSError, ValueError):
+        return _fail("token payload iat timestamp is out of range", 1, as_json)
+
+    args_sha256 = claims.get("sha")
+    if (
+        not isinstance(args_sha256, str)
+        or len(args_sha256) != 64
+        or not all(char in "0123456789abcdef" for char in args_sha256)
+    ):
+        return _fail("token payload is missing or invalid sha claim", 1, as_json)
+
+    matches = [_signature_valid(payload_b64, provided_sig, secret) for secret in secrets]
+    valid_signature = any(matches)
 
     if not valid_signature:
         status, code = "invalid signature", 1
@@ -117,7 +146,9 @@ def _inspect(token: str, secret_env: str, as_json: bool = False) -> int:
                     "tool": tool,
                     "workspace": workspace,
                     "actor": actor,
+                    "issued_at": issued_iso,
                     "expires_at": expiry_iso,
+                    "args_sha256": args_sha256,
                     "signature_valid": valid_signature,
                     "status": status,
                 }
@@ -127,7 +158,9 @@ def _inspect(token: str, secret_env: str, as_json: bool = False) -> int:
         print(f"tool: {tool}")
         print(f"workspace: {workspace}")
         print(f"actor: {actor}")
+        print(f"issued_at: {issued_iso}")
         print(f"expires_at: {expiry_iso}")
+        print(f"args_sha256: {args_sha256}")
         print(f"signature: {'valid' if valid_signature else 'invalid'}")
         print(f"status: {status}")
     return code
@@ -160,10 +193,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="VAR",
         help="Name of the environment variable holding the signing secret.",
     )
+    inspect_parser.add_argument(
+        "--fallback-secret-env",
+        action="append",
+        default=[],
+        metavar="VAR",
+        help="Name of an environment variable holding a fallback signing secret (repeatable).",
+    )
 
     args = parser.parse_args(argv)
     if args.command == "inspect":
-        return _inspect(args.token, args.secret_env, as_json=args.json)
+        return _inspect(
+            args.token,
+            args.secret_env,
+            fallback_secret_envs=args.fallback_secret_env,
+            as_json=args.json,
+        )
     parser.error(f"unknown command: {args.command}")
 
 
