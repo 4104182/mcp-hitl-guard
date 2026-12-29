@@ -105,3 +105,34 @@ class SafeJsonlView(SafeTabularView):
         self.input_truncated = bool(stream.read(1))
         self._columns = columns
         self._rows = tuple(rows)
+
+    @classmethod
+    def from_bytes(  # type: ignore[override]
+        cls,
+        data: bytes,
+        *,
+        allowed_fields: Sequence[str],
+        max_bytes: int = 5_000_000,
+        max_lines: int = 25_000,
+        max_line_chars: int = 16_384,
+        max_depth: int = 8,
+        max_cell_chars: int = 200,
+    ) -> SafeJsonlView:
+        """Read size-limited UTF-8 JSON Lines data with an optional byte order mark."""
+        if max_bytes < 1:
+            raise ValueError("max_bytes must be >= 1")
+        if len(data) > max_bytes:
+            raise ValueError("JSONL input exceeds max_bytes.")
+        try:
+            jsonl_text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise ValueError("JSONL input must be valid UTF-8.") from None
+
+        return cls(
+            jsonl_text,
+            allowed_fields=allowed_fields,
+            max_lines=max_lines,
+            max_line_chars=max_line_chars,
+            max_depth=max_depth,
+            max_cell_chars=max_cell_chars,
+        )
