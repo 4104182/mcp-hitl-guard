@@ -1,4 +1,6 @@
 import json
+import os
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -177,3 +179,84 @@ def test_from_bytes_rejects_invalid_utf8_without_leaking_bytes() -> None:
     with pytest.raises(ValueError, match=r"^JSONL input must be valid UTF-8\.$") as exc_info:
         SafeJsonlView.from_bytes(secret, allowed_fields=["name"])
     assert "secret-token" not in str(exc_info.value)
+
+
+def test_from_path_reads_jsonl_with_bom_and_forwards_limits(tmp_path: Path) -> None:
+    payload = '\ufeff{"name":"=ok","nested":{"a":{"b":1}}}\n{"name":"second"}\n'.encode()
+    jsonl_file = tmp_path / "events.jsonl"
+    jsonl_file.write_bytes(payload)
+
+    view = SafeJsonlView.from_path(
+        jsonl_file,
+        allowed_fields=["name"],
+        max_bytes=len(payload),
+        max_lines=1,
+        max_line_chars=64,
+        max_depth=4,
+        max_cell_chars=8,
+    )
+    assert view.search("").rows == ({"name": "'=ok"},)
+    assert view.skipped_lines == 0
+    assert view.lines_read == 1
+    assert view.input_truncated is True
+
+
+def test_from_path_rejects_oversized_file_without_reading_whole_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = b'{"name":"ok"}' + b"\xff"
+    jsonl_file = tmp_path / "oversized.jsonl"
+    jsonl_file.write_bytes(payload)
+
+    real_fdopen = os.fdopen
+
+    def fail_if_read(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("Oversized file should be rejected before reading.")
+
+    monkeypatch.setattr("mcp_hitl_guard.jsonl.os.fdopen", fail_if_read)
+    with pytest.raises(ValueError, match=r"^JSONL input exceeds max_bytes\.$"):
+        SafeJsonlView.from_path(
+            jsonl_file,
+            allowed_fields=["name"],
+            max_bytes=len(payload) - 1,
+        )
+    monkeypatch.setattr("mcp_hitl_guard.jsonl.os.fdopen", real_fdopen)
+
+
+def test_from_path_rejects_invalid_utf8_without_leaking_bytes(tmp_path: Path) -> None:
+    bad_file = tmp_path / "bad.jsonl"
+    bad_file.write_bytes(b"secret-token-\xff\xfe")
+
+    with pytest.raises(ValueError, match=r"^JSONL input must be valid UTF-8\.$") as exc_info:
+        SafeJsonlView.from_path(bad_file, allowed_fields=["name"])
+    assert "secret-token" not in str(exc_info.value)
+
+
+def test_from_path_rejects_non_positive_max_bytes(tmp_path: Path) -> None:
+    jsonl_file = tmp_path / "data.jsonl"
+    jsonl_file.write_text('{"name":"ok"}\n', encoding="utf-8")
+
+    for bad in (0, -5):
+        with pytest.raises(ValueError, match="max_bytes must be >= 1"):
+            SafeJsonlView.from_path(jsonl_file, allowed_fields=["name"], max_bytes=bad)
+
+
+def test_from_path_rejects_missing_path(tmp_path: Path) -> None:
+    missing = tmp_path / "does_not_exist.jsonl"
+    with pytest.raises(FileNotFoundError):
+        SafeJsonlView.from_path(missing, allowed_fields=["name"])
+
+
+def test_from_path_rejects_directory(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="regular file"):
+        SafeJsonlView.from_path(tmp_path, allowed_fields=["name"])
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX FIFO required")
+def test_from_path_rejects_fifo_without_blocking(tmp_path: Path) -> None:
+    fifo_path = tmp_path / "stream.jsonl"
+    os.mkfifo(fifo_path)
+
+    with pytest.raises(ValueError, match="regular file"):
+        SafeJsonlView.from_path(fifo_path, allowed_fields=["name"])
