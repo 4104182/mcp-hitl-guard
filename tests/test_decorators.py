@@ -84,3 +84,36 @@ def test_guard_preserves_valid_and_omitted_workspace_param() -> None:
     c3 = write_item(workspace_id="ws_main")
     t3 = c3["confirmation_token"]
     assert write_item(workspace_id="ws_main", confirmation_token=t3) == "ok:ws_main"
+
+
+def test_guard_pins_positional_workspace_param_without_duplicate_kwarg() -> None:
+    manager = _make_manager()
+
+    @guard_mcp_write(manager, context_getter=_ctx, override_stale_memory=True)
+    def write_override(
+        workspace_id: str | None, item_id: str, confirmation_token: str | None = None
+    ) -> str:
+        return f"{workspace_id}:{item_id}"
+
+    c1 = write_override("ws_stale", "item-1")
+    assert (
+        write_override("ws_stale", "item-1", confirmation_token=c1["confirmation_token"])
+        == "ws_main:item-1"
+    )
+
+    @guard_mcp_write(manager, context_getter=_ctx, override_stale_memory=False)
+    def write_blank(
+        workspace_id: str | None, item_id: str, confirmation_token: str | None = None
+    ) -> str:
+        return f"{workspace_id}:{item_id}"
+
+    c2 = write_blank("   ", "item-2")
+    assert (
+        write_blank("   ", "item-2", confirmation_token=c2["confirmation_token"])
+        == "ws_main:item-2"
+    )
+    c3 = write_blank(None, "item-3")
+    assert (
+        write_blank(None, "item-3", confirmation_token=c3["confirmation_token"])
+        == "ws_main:item-3"
+    )
