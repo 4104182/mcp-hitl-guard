@@ -140,10 +140,20 @@ def guard_mcp_write(
                 policy=policy,
             )
 
+            call_args = args
             call_kwargs = dict(kwargs)
             if workspace_param in sig.parameters:
                 payload_args[workspace_param] = pinned_ws
-                if workspace_param in call_kwargs or override_stale_memory:
+                param_names = list(sig.parameters)
+                ws_pos = param_names.index(workspace_param)
+                if ws_pos < len(call_args) and sig.parameters[workspace_param].kind in (
+                    inspect.Parameter.POSITIONAL_ONLY,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                ):
+                    args_list = list(call_args)
+                    args_list[ws_pos] = pinned_ws
+                    call_args = tuple(args_list)
+                elif workspace_param in call_kwargs or override_stale_memory:
                     call_kwargs[workspace_param] = pinned_ws
 
             if token is None:
@@ -154,7 +164,7 @@ def guard_mcp_write(
                     actor_id=ctx.actor_id,
                 )
                 summary = _render_summary(resolved_name, payload_args, summary_builder, redactions)
-                return challenge.to_mcp_response(summary=summary), args, call_kwargs
+                return challenge.to_mcp_response(summary=summary), call_args, call_kwargs
 
             manager.verify_and_redeem(
                 token,
@@ -163,7 +173,7 @@ def guard_mcp_write(
                 workspace_id=pinned_ws,
                 actor_id=ctx.actor_id,
             )
-            return None, args, call_kwargs
+            return None, call_args, call_kwargs
 
         if inspect.iscoroutinefunction(fn):
 
