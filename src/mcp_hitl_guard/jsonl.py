@@ -99,7 +99,7 @@ class SafeJsonlView(SafeTabularView):
             row: dict[str, str] = {}
             for field, column in zip(fields, columns, strict=True):
                 value = record.get(field, "")
-                text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=True)
+                text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=True, allow_nan=False)
                 row[column] = sanitize_cell(text, max_cell_chars=max_cell_chars)
             rows.append(row)
         self.input_truncated = bool(stream.read(1))

@@ -55,7 +55,7 @@ def _signature_valid(payload_b64: str, provided_sig: str, secret: str) -> bool:
 
 def _fail(message: str, code: int, as_json: bool) -> int:
     if as_json:
-        print(json.dumps({"error": message}), file=sys.stderr)
+        print(json.dumps({"error": message}, allow_nan=False), file=sys.stderr)
     else:
         print(f"error: {message}", file=sys.stderr)
     return code
@@ -155,7 +155,7 @@ def _inspect(
                     "args_sha256": args_sha256,
                     "signature_valid": valid_signature,
                     "status": status,
-                }
+                }, allow_nan=False
             )
         )
     else:

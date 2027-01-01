@@ -207,6 +207,7 @@ def canonical_args_digest(arguments: Mapping[str, Any]) -> str:
         separators=(",", ":"),
         ensure_ascii=False,
         default=str,
+        allow_nan=False,
     ).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()
 
@@ -293,7 +294,7 @@ class SignedConfirmationManager:
             "exp": exp_ts,
             "jti": nonce,
         }
-        payload_bytes = json.dumps(claims, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        payload_bytes = json.dumps(claims, separators=(",", ":"), sort_keys=True, allow_nan=False).encode("utf-8")
         payload_b64 = _b64url_encode(payload_bytes)
         sig_b64 = self._sign(payload_b64, self._primary_secret)
 
