@@ -227,7 +227,7 @@ class SafeTabularView:
 
 
 def _format_result_json(result: TabularSearchResult) -> str:
-    return json.dumps(asdict(result), ensure_ascii=False)
+    return json.dumps(asdict(result), ensure_ascii=False, allow_nan=False)
 
 
 def _format_result_markdown(result: TabularSearchResult) -> str:
