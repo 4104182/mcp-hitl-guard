@@ -17,6 +17,10 @@ from importlib import metadata
 
 from mcp_hitl_guard import __version__
 
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"Non-finite JSON constant not allowed: {value}")
+
 _MAX_STDIN_CHARS = 16_384
 
 
@@ -32,7 +36,7 @@ def _decode_payload(payload_b64: str) -> dict[str, object] | None:
     padding = "=" * ((4 - len(payload_b64) % 4) % 4)
     try:
         raw = base64.urlsafe_b64decode((payload_b64 + padding).encode("ascii"))
-        claims = json.loads(raw.decode("utf-8"))
+        claims = json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant)
     except (ValueError, UnicodeDecodeError):
         return None
     if not isinstance(claims, dict):

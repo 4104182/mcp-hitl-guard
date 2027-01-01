@@ -17,6 +17,10 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"Non-finite JSON constant not allowed: {value}")
+
+
 class ConfirmationError(Exception):
     """Base error raised when a human-in-the-loop confirmation token fails verification."""
 
@@ -329,7 +333,7 @@ class SignedConfirmationManager:
             raise InvalidSignatureError("Confirmation token HMAC signature verification failed.")
 
         try:
-            claims = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+            claims = json.loads(_b64url_decode(payload_b64).decode("utf-8"), parse_constant=_reject_json_constant)
         except (ValueError, UnicodeDecodeError) as exc:
             raise InvalidSignatureError("Confirmation token payload is not valid JSON.") from exc
 
