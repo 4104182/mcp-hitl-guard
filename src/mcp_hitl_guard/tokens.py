@@ -68,8 +68,8 @@ class InMemoryReplayStore:
         max_entries: int = 10_000,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        if max_entries < 1:
-            raise ValueError("max_entries must be >= 1")
+        if isinstance(max_entries, bool) or not isinstance(max_entries, int) or max_entries < 1:
+            raise ValueError("max_entries must be an integer >= 1")
         self._max_entries = max_entries
         self._clock = clock
         self._seen: dict[str, float] = {}
@@ -224,6 +224,17 @@ def _b64url_decode(segment: str) -> bytes:
         raise InvalidSignatureError("Malformed base64url confirmation token segment.") from exc
 
 
+def _validate_ttl_seconds(ttl_seconds: float) -> None:
+    if (
+        isinstance(ttl_seconds, bool)
+        or not isinstance(ttl_seconds, (int, float))
+        or not math.isfinite(float(ttl_seconds))
+        or ttl_seconds <= 0
+        or ttl_seconds > 3600
+    ):
+        raise ValueError("ttl_seconds must be a finite number in (0, 3600].")
+
+
 class SignedConfirmationManager:
     """Issue and verify short-lived HMAC-SHA256 confirmation tokens for mutating MCP tools."""
 
@@ -239,8 +250,7 @@ class SignedConfirmationManager:
         primary = secret.encode("utf-8") if isinstance(secret, str) else bytes(secret)
         if len(primary) < 16:
             raise ValueError("Confirmation signing secret must be at least 16 bytes.")
-        if ttl_seconds <= 0 or ttl_seconds > 3600:
-            raise ValueError("ttl_seconds must be in (0, 3600].")
+        _validate_ttl_seconds(ttl_seconds)
 
         self._primary_secret = primary
         self._verification_secrets: tuple[bytes, ...] = (
@@ -275,8 +285,7 @@ class SignedConfirmationManager:
             raise ValueError("actor_id must be non-empty.")
 
         ttl = self._ttl_seconds if ttl_seconds is None else ttl_seconds
-        if ttl <= 0 or ttl > 3600:
-            raise ValueError("ttl_seconds must be in (0, 3600].")
+        _validate_ttl_seconds(ttl)
 
         now = self._clock()
         iat_ts = round(now, 3)
