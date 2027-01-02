@@ -57,10 +57,17 @@ class SafeJsonlView(SafeTabularView):
         max_depth: int = 8,
         max_cell_chars: int = 200,
     ) -> None:
-        if max_lines < 1 or max_line_chars < 1 or max_depth < 1:
-            raise ValueError("max_lines, max_line_chars and max_depth must be >= 1")
-        if max_cell_chars < 8:
-            raise ValueError("max_cell_chars must be >= 8")
+        if (
+            type(max_lines) is not int
+            or type(max_line_chars) is not int
+            or type(max_depth) is not int
+            or max_lines < 1
+            or max_line_chars < 1
+            or max_depth < 1
+        ):
+            raise ValueError("max_lines, max_line_chars and max_depth must be integers >= 1")
+        if type(max_cell_chars) is not int or max_cell_chars < 8:
+            raise ValueError("max_cell_chars must be an integer >= 8")
         fields = tuple(allowed_fields)
         columns = tuple(sanitize_cell(field, max_cell_chars=64) for field in fields)
         if not fields or any(not field.strip() for field in fields) or any(not c for c in columns):
@@ -97,10 +104,14 @@ class SafeJsonlView(SafeTabularView):
                 self.skipped_lines += 1
                 continue
             row: dict[str, str] = {}
-            for field, column in zip(fields, columns, strict=True):
-                value = record.get(field, "")
-                text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=True, allow_nan=False)
-                row[column] = sanitize_cell(text, max_cell_chars=max_cell_chars)
+            try:
+                for field, column in zip(fields, columns, strict=True):
+                    value = record.get(field, "")
+                    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=True, allow_nan=False)
+                    row[column] = sanitize_cell(text, max_cell_chars=max_cell_chars)
+            except ValueError:
+                self.skipped_lines += 1
+                continue
             rows.append(row)
         self.input_truncated = bool(stream.read(1))
         self._columns = columns
@@ -119,8 +130,8 @@ class SafeJsonlView(SafeTabularView):
         max_cell_chars: int = 200,
     ) -> SafeJsonlView:
         """Read size-limited UTF-8 JSON Lines data with an optional byte order mark."""
-        if max_bytes < 1:
-            raise ValueError("max_bytes must be >= 1")
+        if type(max_bytes) is not int or max_bytes < 1:
+            raise ValueError("max_bytes must be an integer >= 1")
         if len(data) > max_bytes:
             raise ValueError("JSONL input exceeds max_bytes.")
         try:
