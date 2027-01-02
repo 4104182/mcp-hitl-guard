@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import errno
 import io
 import json
 import os
@@ -137,10 +138,8 @@ class SafeTabularView:
             raise ValueError("max_bytes must be >= 1")
         target = Path(path)
         flags = os.O_RDONLY
-        if hasattr(os, "O_BINARY"):
-            flags |= os.O_BINARY
-        if hasattr(os, "O_NONBLOCK"):
-            flags |= os.O_NONBLOCK
+        for flag_name in ("O_BINARY", "O_NONBLOCK", "O_NOCTTY", "O_NOFOLLOW", "O_CLOEXEC"):
+            flags |= getattr(os, flag_name, 0)
         try:
             fd = os.open(target, flags)
         except IsADirectoryError:
@@ -148,6 +147,10 @@ class SafeTabularView:
         except PermissionError:
             if target.is_dir():
                 raise ValueError("Tabular path must be a regular file.") from None
+            raise
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise ValueError("Tabular path must not be a symlink.") from None
             raise
 
         try:
