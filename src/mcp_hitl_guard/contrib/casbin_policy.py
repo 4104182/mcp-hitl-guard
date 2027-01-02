@@ -41,8 +41,9 @@ class CasbinPolicy:
     def is_allowed(self, context: ScopeContext, permission: str) -> bool:
         """Fail closed if the enforcer cannot evaluate this request."""
         try:
-            return bool(
+            return (
                 self._enforcer.enforce(context.actor_id, context.active_workspace_id, permission)
+                is True
             )
         except Exception:
             return False
