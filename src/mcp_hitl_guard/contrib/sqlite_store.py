@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import errno
+import os
 import sqlite3
+import stat
 import threading
 import time
 from collections.abc import Callable
@@ -10,6 +13,32 @@ from pathlib import Path
 from types import TracebackType
 
 _DELETE_EXPIRED = "DELETE FROM redeemed_nonces WHERE expires_at <= ?"
+
+
+
+def _ensure_private_sqlite_file(path: Path) -> None:
+    """Ensure a file-backed SQLite database is a regular non-symlink with mode 0o600."""
+    flags = (
+        os.O_RDWR
+        | os.O_CREAT
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_NOCTTY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+    try:
+        fd = os.open(path, flags, 0o600)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ValueError("SQLite replay store path must not be a symlink.") from exc
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("SQLite replay store path must be a regular file.")
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+    finally:
+        os.close(fd)
 
 
 class SQLiteReplayStore:
@@ -22,8 +51,12 @@ class SQLiteReplayStore:
         clock: Callable[[], float] = time.time,
         busy_timeout_ms: int = 5_000,
     ) -> None:
-        if busy_timeout_ms < 0:
-            raise ValueError("busy_timeout_ms must be >= 0")
+        if (
+            isinstance(busy_timeout_ms, bool)
+            or not isinstance(busy_timeout_ms, int)
+            or busy_timeout_ms < 0
+        ):
+            raise ValueError("busy_timeout_ms must be a non-negative integer")
 
         self._db_path: str = str(db_path)
         self._clock: Callable[[], float] = clock
@@ -32,32 +65,38 @@ class SQLiteReplayStore:
 
         is_uri = self._db_path.startswith("file:")
         if self._db_path != ":memory:" and not is_uri:
-            Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
+            db_file = Path(self._db_path)
+            db_file.parent.mkdir(parents=True, exist_ok=True)
+            _ensure_private_sqlite_file(db_file)
 
         self._conn: sqlite3.Connection = sqlite3.connect(
             self._db_path,
             uri=is_uri,
             check_same_thread=False,
         )
-        with self._lock:
-            self._conn.execute(f"PRAGMA busy_timeout={int(busy_timeout_ms)};")
-            self._conn.execute("PRAGMA journal_mode=WAL;")
-            self._conn.execute("PRAGMA synchronous=NORMAL;")
-            self._conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS redeemed_nonces (
-                    nonce TEXT PRIMARY KEY,
-                    expires_at REAL NOT NULL
+        try:
+            with self._lock:
+                self._conn.execute(f"PRAGMA busy_timeout={busy_timeout_ms};")
+                self._conn.execute("PRAGMA journal_mode=WAL;")
+                self._conn.execute("PRAGMA synchronous=NORMAL;")
+                self._conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS redeemed_nonces (
+                        nonce TEXT PRIMARY KEY,
+                        expires_at REAL NOT NULL
+                    )
+                    """
                 )
-                """
-            )
-            self._conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_redeemed_nonces_expires_at
-                ON redeemed_nonces (expires_at)
-                """
-            )
-            self._conn.commit()
+                self._conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_redeemed_nonces_expires_at
+                    ON redeemed_nonces (expires_at)
+                    """
+                )
+                self._conn.commit()
+        except BaseException:
+            self._conn.close()
+            raise
 
     def mark_used(self, nonce: str, expires_at: float) -> bool:
         """Record `nonce` until `expires_at`; return True if fresh or False if replayed."""
