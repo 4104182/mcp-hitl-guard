@@ -49,10 +49,10 @@ class RedisReplayStore:
             raise ValueError("key_prefix must be non-empty.")
         if hash_tag is not None and (not hash_tag.strip() or "{" in hash_tag or "}" in hash_tag):
             raise ValueError("hash_tag must be non-blank and contain no braces.")
-        if min_ttl_ms < 1:
-            raise ValueError("min_ttl_ms must be >= 1.")
-        if ttl_margin_ms < 0:
-            raise ValueError("ttl_margin_ms must be >= 0.")
+        if type(min_ttl_ms) is not int or min_ttl_ms < 1:
+            raise ValueError("min_ttl_ms must be an integer >= 1.")
+        if type(ttl_margin_ms) is not int or ttl_margin_ms < 0:
+            raise ValueError("ttl_margin_ms must be an integer >= 0.")
 
         self._client = client
         self._key_prefix = normalized_prefix
@@ -112,8 +112,16 @@ class RedisReplayStore:
 
         Returns ``True`` if the nonce was newly recorded, or ``False`` if it was already redeemed.
         """
+        if isinstance(expires_at, bool) or not isinstance(expires_at, (int, float)):
+            raise ValueError("expires_at must be a finite number.")
+        expires_float = float(expires_at)
+        if not math.isfinite(expires_float):
+            raise ValueError("expires_at must be a finite number.")
+        now = float(self._clock())
+        if not math.isfinite(now):
+            raise ValueError("clock must return a finite number.")
         key = self.key_for(nonce)
-        remaining_ms = math.ceil(round((expires_at - self._clock()) * 1000.0, 3))
+        remaining_ms = math.ceil(round((expires_float - now) * 1000.0, 3))
         ttl_ms = max(self._min_ttl_ms, remaining_ms + self._ttl_margin_ms)
         acquired = self._client.set(key, "1", nx=True, px=ttl_ms)
         return bool(acquired)
