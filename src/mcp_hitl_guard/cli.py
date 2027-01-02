@@ -104,15 +104,17 @@ def _inspect(
         or not isinstance(actor, str)
         or not isinstance(expires_at, (int, float))
         or isinstance(expires_at, bool)
-        or not math.isfinite(float(expires_at))
     ):
         return _fail("token payload is missing required claims", 1, as_json)
 
-    expired = time.time() >= float(expires_at)
     try:
-        expiry_iso = datetime.fromtimestamp(float(expires_at), tz=timezone.utc).isoformat()
+        expires_float = float(expires_at)
+        if not math.isfinite(expires_float):
+            return _fail("token payload is missing required claims", 1, as_json)
+        expiry_iso = datetime.fromtimestamp(expires_float, tz=timezone.utc).isoformat()
     except (OverflowError, OSError, ValueError):
         return _fail("token payload exp timestamp is out of range", 1, as_json)
+    expired = time.time() >= expires_float
 
     issued_at = claims.get("iat")
     if not isinstance(issued_at, (int, float)) or isinstance(issued_at, bool):
