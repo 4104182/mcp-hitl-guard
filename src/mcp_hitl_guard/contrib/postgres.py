@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import math
 import threading
 import time
 from collections.abc import Callable
@@ -92,18 +93,31 @@ class PostgresReplayStore:
 
     def mark_used(self, nonce: str, expires_at: float) -> bool:
         """Commit one fresh nonce, or return False for a duplicate; backend errors propagate."""
+        if not nonce or not nonce.strip():
+            raise ValueError("nonce must be non-empty.")
+        if isinstance(expires_at, bool) or not isinstance(expires_at, (int, float)):
+            raise ValueError("expires_at must be a finite number.")
+        try:
+            expires_float = float(expires_at)
+        except OverflowError as exc:
+            raise ValueError("expires_at must be a finite number.") from exc
+        if not math.isfinite(expires_float):
+            raise ValueError("expires_at must be a finite number.")
+        now = float(self._clock())
+        if not math.isfinite(now):
+            raise ValueError("clock must return a finite number.")
         with self._lock:
             if self._closed:
                 raise RuntimeError("PostgresReplayStore is closed")
             # Both statements commit together; ON CONFLICT relies on the nonce primary key.
             with self._connection.transaction(), self._connection.cursor() as cursor:
                 cursor.execute(
-                    "DELETE FROM mcp_hitl_guard_replay WHERE expires_at <= %s", (self._clock(),)
+                    "DELETE FROM mcp_hitl_guard_replay WHERE expires_at <= %s", (now,)
                 )
                 cursor.execute(
                     "INSERT INTO mcp_hitl_guard_replay (nonce, expires_at) VALUES (%s, %s) "
                     "ON CONFLICT (nonce) DO NOTHING",
-                    (nonce, float(expires_at)),
+                    (nonce, expires_float),
                 )
                 inserted = cursor.rowcount == 1
             return inserted
