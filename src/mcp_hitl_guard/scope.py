@@ -137,7 +137,7 @@ def enforce_active_workspace(
                     f"Actor {context.actor_id!r} lacks scope {required_permission!r} "
                     f"in workspace {context.active_workspace_id!r}."
                 )
-        elif not policy.is_allowed(context, required_permission):
+        elif not _child_allows(policy, context, required_permission):
             raise UnauthorizedActionError(
                 f"Actor {context.actor_id!r} is not permitted to perform "
                 f"{required_permission!r} in workspace {context.active_workspace_id!r}."
