@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import importlib
 import io
 import os
@@ -183,14 +184,37 @@ class SafeXlsxView:
         """Load a regular file with a bounded read before validating the package."""
         if max_file_bytes < 1:
             raise ValueError("max_file_bytes must be >= 1")
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_BINARY", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+            | getattr(os, "O_NOCTTY", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0)
+        )
         try:
-            mode = os.stat(path).st_mode
+            fd = os.open(path, flags)
         except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise ValueError("XLSX path must not be a symlink.") from exc
+            raise ValueError("XLSX path could not be read.") from exc
+        try:
+            mode = os.fstat(fd).st_mode
+        except OSError as exc:
+            os.close(fd)
             raise ValueError("XLSX path could not be read.") from exc
         if not stat.S_ISREG(mode):
+            os.close(fd)
             raise ValueError("XLSX path must be a regular file.")
         try:
-            with open(path, "rb") as stream:
+            stream = os.fdopen(fd, "rb")
+        except BaseException as exc:
+            os.close(fd)
+            if isinstance(exc, OSError):
+                raise ValueError("XLSX path could not be read.") from exc
+            raise
+        try:
+            with stream:
                 data = stream.read(max_file_bytes + 1)
         except OSError as exc:
             raise ValueError("XLSX path could not be read.") from exc
